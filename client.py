@@ -2,23 +2,20 @@ import os
 import sys
 import time
 import uuid
-#пока реализована архитектура
-#в неё заложены доп функции, которые нужны
-#имена ориентировачные, привяжу к реальным и добавлю комменты
+
 from file import (
-    #register_client,
+    register_client,
     update_client_heartbeat,
     get_available_servers,
-    #send_ping,
-    #wait_for_pong,
-    #cleanup_request,
+    send_ping,
+    wait_for_pong,
+    cleanup_request,
 )
 
 CLIENT_ID = f"client-{os.getpid()}-{uuid.uuid4().hex[:6]}"
-HEARTBEAT_INTERVAL = 2.0
-PING_TIMEOUT = 5.0
-PING_INTERVAL = 1.0
-
+HEARTBEAT_INTERVAL = 2.0 # раз в 2 секунды слать «я жив»
+PING_TIMEOUT = 5.0 # сколько ждать pong
+PING_INTERVAL = 1.0 # пауза между итерациями основного цикла
 
 def pick_server():
     servers = get_available_servers()
@@ -32,21 +29,22 @@ def run_ping_cycle():
         print("[client] нет доступных серверов, ждём...")
         return
 
-    """request_id = send_ping(CLIENT_ID, server_id)
+    request_id = send_ping(CLIENT_ID, server_id)
     print(f"[client] -> ping to {server_id} (req={request_id[:8]})")
 
-    response = wait_for_pong(request_id, timeout=PING_TIMEOUT)
-    if response is None:
-        print(f"[client] таймаут pong от {server_id}")
-    else:
-        print(f"[client] <- pong from {server_id}: {response}")
-
-    cleanup_request(request_id)"""
+    try:
+        response = wait_for_pong(request_id, timeout=PING_TIMEOUT)
+        if response is None:
+            print(f"[client] таймаут pong от {server_id}")
+        else:
+            print(f"[client] <- pong from {server_id}: {response}")
+    finally:
+        cleanup_request(request_id)
 
 
 def main():
     print(f"[client] id = {CLIENT_ID}")
-    #register_client(CLIENT_ID)
+    register_client(CLIENT_ID)
 
     last_heartbeat = time.time()
     try:
@@ -67,6 +65,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-#Запускаnm эту логику только тогда, когда файл исполняют как 
-# самостоятельную программу, а не когда его импортируют в 
-# другой скрипт
+# блок выполнится только при запуске файла 
+# напрямую (python client.py), а при импорте (import client) — нет, 
+# main() возвращает None, а sys.exit(None) 
+# означает код выхода 0 (успех)

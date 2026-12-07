@@ -1,5 +1,6 @@
 import json
 import os
+import uuid   
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -7,6 +8,8 @@ from pathlib import Path
 DATA_FILE = Path(__file__).resolve().with_name("ipc_data.json")
 LOCK_FILE = Path(__file__).resolve().with_name("ipc_data.lock")
 HEARTBEAT_TTL = 6.0
+PONG_POLL_INTERVAL = 0.05  
+REQUEST_TTL = 60.0
 
 @contextmanager
 def file_lock():
@@ -89,3 +92,67 @@ def get_available_servers():
             for server_id, item in state["servers"].items()
             if item.get("status") == "running"
             and now - item.get("heartbeat", 0) <= HEARTBEAT_TTL]
+
+
+def register_client(client_id):
+
+    with file_lock():
+        state = read_state_unlocked()
+        state["clients"][client_id] = {
+            "heartbeat": time.time(),
+            "registered": time.time(),
+        }
+        write_state_unlocked(state)
+
+        def send_ping(client_id, server_id):
+
+    request_id = uuid.uuid4().hex
+    with file_lock():
+        state = read_state_unlocked()
+        server = state["servers"].get(server_id)
+        if not server or server.get("status") != "running":
+            raise RuntimeError(f"Сервер {server_id} недоступен")
+
+        state["requests"][request_id] = {
+            "client_id": client_id,
+            "server_id": server_id,
+            "type": "ping",
+            "status": "pending",    
+            "response": None,
+            "created": time.time(),
+            "answered": None,
+        }
+        write_state_unlocked(state)
+    return request_id
+
+def wait_for_pong(request_id, timeout=5.0):
+
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        with file_lock():
+            state = read_state_unlocked()
+            req = state["requests"].get(request_id)
+            if req is None:           # запрос уже убрали (например, чужой cleanup)
+                return None
+            if req.get("status") == "answered":
+                return req.get("response")
+        time.sleep(PONG_POLL_INTERVAL)
+    return None
+
+def cleanup_request(request_id):
+
+    with file_lock():
+        state = read_state_unlocked()
+        state["requests"].pop(request_id, None)
+        write_state_unlocked(state)
+
+        
+
+def _gc_requests(state, now=None):
+    now = now or time.time()
+    stale = [
+        rid for rid, r in state["requests"].items()
+        if now - r.get("created", now) > REQUEST_TTL
+    ]
+    for rid in stale:
+        del state["requests"][rid]
